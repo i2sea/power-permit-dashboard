@@ -1,5 +1,5 @@
 """Build revocation/hearing rows, meeting agendas and minutes lists from collected KOREC posts."""
-import json, os, re, subprocess, zipfile, html, collections
+import json, os, re, subprocess, zipfile, html, collections, datetime as dt
 
 C = json.load(open('raw/notices_collected.json', encoding='utf-8'))
 PROJ = {p['permit_no']: p for p in json.load(open('out/projects.json', encoding='utf-8')) if p.get('source') == '해상풍력'}
@@ -211,6 +211,15 @@ for post in C['result_posts']:
     t = post['text']
     sess = re.search(r'제\s*(\d{3})\s*차', post['title'])
     session = f'제{sess.group(1)}차' if sess else post['title']
+    # meeting day from the 회의개요 line (‘26.11.13 / 2026. 11. 13), not the posting day
+    md = re.search(r'일\s*시\s*[:：]\s*[‘\'’`]?\s*(20)?(\d{2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})', t)
+    mdate = f'20{md.group(2)}-{int(md.group(3)):02d}-{int(md.group(4)):02d}' if md else post['date']
+    try:
+        gap = (dt.date.fromisoformat(post['date']) - dt.date.fromisoformat(mdate)).days
+    except ValueError:
+        gap = -1
+    if not 0 <= gap <= 60:
+        mdate = post['date']
     cur = ''
     for line in t.splitlines():
         s = line.strip()
@@ -221,7 +230,7 @@ for post in C['result_posts']:
         m = re.match(r'^(\d{1,2})\.\s*(.+)$', s)
         if m and cur:
             title = m.group(2).strip()
-            ag.append({'id': f"{session}-{len(ag)}", 'session': session, 'date': post['date'], 'type': '보고안건' if '보고' in cur else '심의안건',
+            ag.append({'id': f"{session}-{len(ag)}", 'session': session, 'date': mdate, 'type': '보고안건' if '보고' in cur else '심의안건',
                        'no': m.group(1), 'title': title, 'result': cur, 'summary': '',
                        'offshore': '해상' if '해상' in title else '', 'wind': '풍력' if '풍력' in title else ''})
         elif ag and cur and s and not re.match(r'^[□■○ㅇ\-–]', s) and ag[-1]['session'] == session and len(s) < 80 and not ag[-1]['summary']:
